@@ -1,3 +1,9 @@
+## [0.12.1](https://github.com/maid/maid/compare/v0.12.0...v0.12.1) (2026-12-01)
+
+### Bug Fixes
+
+* Upgrade rubyzip minimum to 3.4.0 (resolves CVE-2026-85396) ([#364](https://github.com/maid/maid/issues/364)) ([b937236](https://github.com/maid/maid/commit/b937236b0863797846db7e4ff694d4ac9755e647))
+
 # [0.12.0](https://github.com/maid/maid/compare/v0.11.3...v0.12.0) (2026-10-17)
 
 
