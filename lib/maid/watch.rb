@@ -17,7 +17,7 @@ class Maid::Watch
       @options = options
     end
 
-    @logger = maid.logger # TODO: Maybe it's better to create seperate loggers?
+    @logger = maid.logger # TODO: Maybe it's better to create separate loggers?
     @path = File.expand_path(path)
     initialize_rules(&)
   end
