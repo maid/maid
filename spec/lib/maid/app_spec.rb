@@ -160,25 +160,58 @@ module Maid
       opts = @app.maid_options('rules' => 'maid_rules.rb')
       expect(opts[:rules_path]).to match(/maid_rules.rb$/)
     end
+
+    it 'uses the log file selected for the environment' do
+      allow(ENV).to receive(:fetch).and_call_original
+      allow(ENV).to receive(:fetch).with('MAID_LOG_FILE', nil).and_return('~/logs/maid.log')
+      expect(@app.maid_options({})[:log_device]).to eq(File.expand_path('~/logs/maid.log'))
+    end
+
+    it 'expands a relative command line path before loading rules' do
+      allow(ENV).to receive(:fetch).and_call_original
+      allow(ENV).to receive(:fetch).with('MAID_LOG_FILE', nil).and_return('/other.log')
+      opts = @app.maid_options('log_file' => 'my logs/daily.log')
+      expect(opts[:log_device]).to eq(File.expand_path('my logs/daily.log'))
+    end
+
+    it 'leaves dry run feedback on stdout even with a custom log file' do
+      opts = @app.maid_options('noop' => true, 'log_file' => 'actions.log')
+      expect(opts[:log_device]).to eq(STDOUT)
+    end
+  end
+
+  describe App, 'logging actions' do
+    before do
+      allow(TrashMigration).to receive(:needed?).and_return(false)
+      @maid = double('Maid', load_rules: nil, clean: nil, daemonize: nil, log_device: STDOUT)
+      allow(Maid).to receive(:new).and_return(@maid)
+    end
+
+    it 'passes the selected file to the daemon' do
+      App.start(%w[daemon --silent --log-file my.log])
+      expect(Maid).to have_received(:new).with(log_device: File.expand_path('my.log'))
+    end
+
+    it 'can log to stdout without a status banner' do
+      expect(capture_stdout { App.start(%w[clean --force --log-file -]) }).to eq('')
+      expect(Maid).to have_received(:new).with(log_device: STDOUT)
+    end
   end
 
   describe App, '#logs' do
     before do
-      @maid = double('Maid')
-      allow(@maid).to receive(:clean)
-      allow(@maid).to receive(:log_device).and_return('/var/log/maid.log')
-      allow(@maid).to receive(:load_rules)
-      allow(Maid).to receive(:new).and_return(@maid)
+      allow(ENV).to receive(:fetch).and_call_original
+      allow(ENV).to receive(:fetch).with('MAID_LOG_FILE', nil).and_return(nil)
     end
 
     describe 'prints out the log' do
       before do
         @log = "A maid log\nAnother log"
-        @log_file = Tempfile.new('maid.log')
+        @log_file = Tempfile.new('maid log [test]')
         @log_file.write(@log)
         @log_file.close
 
-        allow(@maid).to receive(:log_device).and_return(@log_file.path)
+        allow(ENV).to receive(:fetch).with('MAID_LOG_FILE', nil).and_return(@log_file.path)
       end
 
       after do
@@ -189,16 +222,25 @@ module Maid
         expect(capture_stdout { App.start(['logs']) }).to eq("#{@log}\n")
       end
 
+      it 'passes the whole filename to tail as one argument' do
+        app = App.new([], { tail: true })
+        allow(app).to receive(:system)
+        app.logs
+        expect(app).to have_received(:system).with('tail', '-f', @log_file.path)
+      end
+
       it 'prints an error when log does not exist' do
-        allow(@maid).to receive(:log_device).and_return('/maid/file-does-not-exist')
-        message = "Log file #{@maid.log_device} does not exist.\n"
+        path = @log_file.path
+        @log_file.unlink
+        message = "Log file #{path} does not exist.\n"
 
         expect(capture_stderr { App.start(['logs']) }).to eq(message)
       end
 
       it 'does not tail when log does not exist' do
-        allow(@maid).to receive(:log_device).and_return('/maid/file-does-not-exist')
-        message = "Log file #{@maid.log_device} does not exist.\n"
+        path = @log_file.path
+        @log_file.unlink
+        message = "Log file #{path} does not exist.\n"
 
         expect(capture_stderr { App.start(['logs', '--tail']) }).to eq(message)
       end
@@ -206,8 +248,26 @@ module Maid
 
     it 'prints out the log path' do
       ['--path', '-p'].each do |option|
-        expect(capture_stdout { App.start(['logs', option]) }).to eq("/var/log/maid.log\n")
+        expect(capture_stdout { App.start(['logs', option]) }).to eq("#{Maid::DEFAULTS[:log_device]}\n")
       end
+    end
+
+    it 'reports the chosen path without creating a log file' do
+      Dir.mktmpdir do |dir|
+        path = File.join(dir, 'new log')
+        expect(capture_stdout { App.start(['logs', '--log-file', path, '--path']) }).to eq("#{path}\n")
+        expect(File.exist?(path)).to be(false)
+      end
+    end
+
+    it 'rejects a missing option value' do
+      message, status = capture_stderr_and_exit_status { App.start(%w[logs --log-file]) }
+      expect(status).to eq(1)
+      expect(message).to include('--log-file')
+    end
+
+    it 'explains why a stream cannot be tailed' do
+      expect(capture_stderr { App.start(%w[logs --tail --log-file -]) }).to include('stdout')
     end
   end
 end
