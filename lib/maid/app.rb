@@ -6,6 +6,11 @@ class Maid::App < Thor # rubocop:disable Metrics/ClassLength
   check_unknown_options!
   default_task 'introduction'
 
+  LOG_FILE_OPTION = {
+    type: :string, banner: 'PATH', lazy_default: '',
+    desc: 'Log file (overrides MAID_LOG_FILE). Use - for stdout.',
+  }.freeze
+
   def self.exit_on_failure?
     true
   end
@@ -31,6 +36,7 @@ class Maid::App < Thor # rubocop:disable Metrics/ClassLength
   end
 
   desc 'clean', 'Clean based on rules'
+  method_option :log_file, **LOG_FILE_OPTION
   method_option :rules,   type: :string,  aliases: %w[-r]
   method_option :noop,    type: :boolean, aliases: %w[-n --dry-run]
   method_option :force,   type: :boolean, aliases: %w[-f]
@@ -47,7 +53,7 @@ class Maid::App < Thor # rubocop:disable Metrics/ClassLength
       return
     end
 
-    say "Logging actions to #{maid.log_device.inspect}" unless options.silent? || options.noop?
+    announce_log(maid) unless options.noop?
 
     maid.load_rules
     maid.clean
@@ -77,6 +83,7 @@ class Maid::App < Thor # rubocop:disable Metrics/ClassLength
   end
 
   desc 'daemon', 'Runs the watch/repeat rules in a daemon'
+  method_option :log_file, **LOG_FILE_OPTION
   method_option :rules,   type: :string,  aliases: %w[-r]
   method_option :silent,  type: :boolean, aliases: %w[-s]
   def daemon
@@ -87,28 +94,30 @@ class Maid::App < Thor # rubocop:disable Metrics/ClassLength
       return
     end
 
-    say "Logging actions to #{maid.log_device.inspect}" unless options.silent?
+    announce_log(maid)
 
     maid.load_rules
     maid.daemonize
   end
 
   desc 'logs', 'Manages logs written by maid'
+  method_option :log_file, **LOG_FILE_OPTION
   method_option :path, type: :boolean, aliases: %w[-p]
   method_option :tail, type: :boolean, aliases: %w[-t]
   def logs
-    maid = Maid::Maid.new(maid_options(options))
+    # Constructing a Maid opens the log for writing, even for --path.
+    path = log_path(options) || Maid::Maid::DEFAULTS[:log_device]
 
     if options.path?
-      say maid.log_device
-    elsif File.readable?(maid.log_device)
-      if options.tail?
-        system("tail -f #{maid.log_device}")
-      else
-        say `tail #{maid.log_device}`
-      end
+      say path
+    elsif path == '-'
+      error 'Maid is logging to stdout. Use --log-file PATH to read a file.'
+    elsif !File.file?(path) || !File.readable?(path)
+      error "Log file #{path} does not exist."
+    elsif options.tail?
+      system('tail', '-f', path)
     else
-      error "Log file #{maid.log_device} does not exist."
+      say IO.popen(['tail', path], &:read)
     end
   end
 
@@ -125,6 +134,8 @@ class Maid::App < Thor # rubocop:disable Metrics/ClassLength
           h[:log_device] = STDOUT
           h[:log_formatter] = ->(_, _, _, msg) { "#{msg}\n" }
         end
+      elsif (path = log_path(options))
+        h[:log_device] = path == '-' ? STDOUT : path
       end
 
       h[:rules_path] = options['rules'] if options['rules']
@@ -134,6 +145,22 @@ class Maid::App < Thor # rubocop:disable Metrics/ClassLength
   end
 
   private
+
+  def log_path(options)
+    path = options['log_file']
+    raise Thor::Error, '--log-file requires a path or - for stdout' if path == ''
+
+    path ||= ENV.fetch('MAID_LOG_FILE', nil)
+    return if path.nil? || path.empty?
+
+    path == '-' ? path : File.expand_path(path)
+  end
+
+  def announce_log(maid)
+    return if options.silent? || maid.log_device == STDOUT
+
+    say "Logging actions to #{maid.log_device.inspect}"
+  end
 
   # Migrate trash to correct directory on Linux due to a configuration bug in previous releases.
   def migrate_trash

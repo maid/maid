@@ -208,6 +208,22 @@ mv "/Users/ben/Downloads/spring2011newsletter.pdf" "/Users/ben/Books/"
 
 For help with command line usage, run `maid help`. For more help, please see the links at the top of this README.
 
+### Log destination
+
+By default, Maid writes to `~/.maid/maid.log`. Set `MAID_LOG_FILE` to use the same file for
+`clean`, `daemon` and `logs`. Pass `--log-file PATH` to override it for one command.
+Relative paths start in the directory where you run Maid.
+
+```bash
+export MAID_LOG_FILE="$HOME/Library/Logs/Maid/actions.log"
+maid logs --path                           # Show the path without creating a file
+maid logs --tail                           # Follow the selected log
+maid logs --log-file "old logs/maid.log"   # Show the last lines of another file
+```
+
+To send action logs to stdout, use `--log-file -` with `clean` or `daemon`.
+Maid cannot replay this output with `maid logs`. A dry run keeps its usual console output.
+
 ### Automation
 
 Once you get a hang for what you can do with Maid, let it do its stuff automatically throughout the day. You'll find
@@ -222,7 +238,7 @@ crontab -e
 ```
 
 ...and have it invoke the `maid clean -f` command. The `--silent` option is provided to keep this from emailing you, if
-desired. A log of the actions taken is kept at `~/.maid/maid.log`.
+desired. A log of the actions taken is kept at `~/.maid/maid.log` by default.
 
 Example for every day at 1am:
 
